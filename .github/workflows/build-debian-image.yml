@@ -27,7 +27,7 @@ jobs:
 
     steps:
       - name: Install dependencies
-        run: apt-get update && apt-get install -y --no-install-recommends bash ca-certificates git tar xz-utils wget build-essential flex bison libssl-dev libelf-dev bc kmod python3 gcc-arm-linux-gnueabihf
+        run: apt-get update && apt-get install -y --no-install-recommends bash ca-certificates git tar xz-utils wget build-essential flex bison libssl-dev libelf-dev bc kmod python3 gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
 
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -50,6 +50,11 @@ jobs:
           mv arch/arm/boot/zImage ../boot/
           mv $(find arch/arm/boot/dts -name berlin2cd-valve-steamlink.dtb) ../boot/
           cp .config ../boot/config-${KERNEL_VERSION}-steam
+          # Static helpers: slprobe runs under Valve's firmware during the
+          # hand-over (late-kexec.sh); steamlink-kmstest checks the display
+          arm-linux-gnueabihf-gcc -static -O2 -Wall -o ../boot/slprobe ../tools/slprobe.c
+          arm-linux-gnueabihf-gcc -static -O2 -Wall -o ../boot/steamlink-kmstest ../tools/slkmstest.c
+          arm-linux-gnueabihf-strip ../boot/slprobe ../boot/steamlink-kmstest
           rm -rf ../boot/${KERNEL_VERSION}-steam/build ../boot/${KERNEL_VERSION}-steam/source
 
       - name: Upload kernel

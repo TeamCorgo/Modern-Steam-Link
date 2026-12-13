@@ -24,6 +24,13 @@ ${CROSS_COMPILE}gcc --version | head -1
 
 cd linux-$KERNEL_VERSION
 
+# Steam Link patches: device tree (GPU, watchdog, display memory), etnaviv
+# clocks, the steamlink-drm display driver and HDMI audio. See kernel/README.md.
+for p in "$REPO_DIR"/kernel/patches/*.patch; do
+    echo "Applying $(basename "$p")"
+    patch -p1 --forward --batch < "$p"
+done
+
 # Default config + Steam Link fragment (merge_config.sh, then olddefconfig)
 cp "$FRAGMENT" arch/arm/configs/steamlink.config
 make multi_v7_defconfig steamlink.config
@@ -59,6 +66,7 @@ USB_EHCI_HCD USB_CHIPIDEA USB_CHIPIDEA_HOST PHY_BERLIN_USB USB_STORAGE
 EXT4_FS DEVTMPFS BLK_DEV_INITRD RD_GZIP
 UNIX INET CGROUPS SWAP SECCOMP SECCOMP_FILTER
 NAMESPACES UTS_NS IPC_NS PID_NS NET_NS
+DW_WATCHDOG DRM DMA_CMA FRAMEBUFFER_CONSOLE
 "
 for sym in $REQUIRED; do
     if ! grep -q "^CONFIG_$sym=y$" .config; then
@@ -84,7 +92,8 @@ done
 
 # 3. Hardware drivers that may be modules (they load after the root filesystem)
 # Ethernet, Wi-Fi, and the SD host controller the Wi-Fi chip sits on
-REQUIRED_OR_MODULE="PXA168_ETH MWIFIEX_SDIO MMC_SDHCI_PXAV3"
+# Display: steamlink-drm, the GPU and HDMI audio
+REQUIRED_OR_MODULE="PXA168_ETH MWIFIEX_SDIO MMC_SDHCI_PXAV3 DRM_STEAMLINK DRM_ETNAVIV SND_STEAMLINK_HDMI"
 for sym in $REQUIRED_OR_MODULE; do
     if ! grep -q "^CONFIG_$sym=[ym]$" .config; then
         echo "ERROR: CONFIG_$sym must be =y or =m" >&2

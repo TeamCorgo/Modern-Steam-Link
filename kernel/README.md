@@ -23,6 +23,19 @@ The final config ships in the image as `/boot/config-<version>-steam` and in the
 
 The fragment isn't tied to a version. Set the workflow's `kernel_version` default (and `KERNEL_VERSION` in `rootfs/Dockerfile`), start a build, and boot it before relying on it. The config check catches upstream default changes that break the Steam Link. The compiler is Debian 13's current cross-compiler, so it stays new enough for new kernels.
 
+## Patches
+
+`kernel/build.sh` applies [`kernel/patches/`](patches/) to the kernel.org source before configuring. They come from steamlink-linux-revival (GPL-2.0), written against 7.3.7:
+
+| Patch | What |
+| --- | --- |
+| 0001 | Device tree: the Vivante GPU, the `wdt4` watchdog that Valve's firmware leaves running, and 6MB of reserved memory at `0x1fa00000` for the display driver |
+| 0002 | `etnaviv`: ungate GPU clocks that Valve's driver left off, which would otherwise hang the bus |
+| 0003 | `steamlink-drm`: keeps the display that Valve's firmware set up running after the hand-over |
+| 0004 | `snd_steamlink_hdmi`: keeps feeding the HDMI audio channel that Valve's firmware set up |
+
+The drivers only work after the late hand-over in `late-kexec.sh`: Valve's firmware has to bring up HDMI, the scaler and the graphics plane first. If a patch stops applying to a new kernel version, the build fails.
+
 ## What the fragment changes, and why
 
 Each entry has one of these reasons. Nothing is turned off just to save space.
@@ -47,7 +60,16 @@ Each entry has one of these reasons. Nothing is turned off just to save space.
 | Entry | Reason |
 | --- | --- |
 | `CONFIG_RESET_BERLIN=y` | The root filesystem is on USB, and both USB PHYs need the Berlin reset controller (`resets = <&chip_rst ...>` in `berlin2cd.dtsi`). The default builds it as a module; built in, USB comes up without depending on the initramfs. |
-| `CONFIG_CMDLINE`, `CONFIG_CMDLINE_FORCE` | The stock firmware starts the kernel with kexec. The kernel uses this built-in command line, so the `--command-line` passed by `rootfs/steamlink/factory_test/run.sh` is ignored. This is the combination that has been booted and tested. |
+| `CONFIG_CMDLINE=""`, `CONFIG_CMDLINE_FORCE` off | The stock firmware starts the kernel with kexec, and the kernel uses the command line from `rootfs/steamlink/factory_test/late-kexec.sh`. It can't be built in: it carries `steamlink.handoff=late` and the HDMI_ctrl values the display driver restores, which differ per boot and per device. |
+
+**Display and HDMI audio**
+
+| Entry | Reason |
+| --- | --- |
+| `CONFIG_DRM_STEAMLINK`, `CONFIG_SND_STEAMLINK_HDMI` | The display and audio drivers from the patches, as modules. `steamlink-display.service` loads them only when the command line has `steamlink.handoff=late`. |
+| `CONFIG_CMA`, `CONFIG_DMA_CMA` | Framebuffers are physically contiguous DMA buffers (64MB pool, the `multi_v7_defconfig` size) |
+
+`kernel/build.sh` also requires `DW_WATCHDOG` (the hand-over leaves the watchdog running, and the kernel must keep feeding it), `DRM` and `FRAMEBUFFER_CONSOLE`.
 
 **Debian userspace needs it, and it's off by default**
 
@@ -80,8 +102,7 @@ Seccomp, swap, cgroups and the PID, network, IPC and UTS namespaces are already 
 These are off or unused because nothing in mainline Linux can safely drive them on this board, not because of a config choice:
 
 - **Internal NAND flash.** Deliberately blocked (see Safety above). Turning it on would risk Valve's firmware and is never done here.
-- **HDMI video output.** Mainline has no display driver for the Berlin video pipeline, so the screen goes dark at handover. There's no local console or desktop.
-- **Audio** over HDMI or the built-in hardware: no mainline driver.
+- **Setting up HDMI from scratch.** Mainline can't configure the Berlin video pipeline itself, so the display and HDMI audio rely on Valve's firmware having set them up first (see Patches). Changing the HDMI mode from Linux isn't possible.
 - **Hardware video decoding:** no mainline driver.
 - **Reboot and power-off.** There's no working reset path (see `POWER_RESET_GPIO_RESTART` above). Reboot needs a power cycle.
 - **A second CPU core.** There isn't one.

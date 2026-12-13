@@ -14,12 +14,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   /boot/zImage, /boot/berlin2cd-valve-steamlink.dtb (from the kernel build)
 #   /boot/initramfs-linux-steam.img (built below), /lib/modules/${KERNEL_RELEASE}
 COPY ./kernel-${KERNEL_VERSION}/ /boot/
-RUN mkdir -p /lib/modules && mv /boot/${KERNEL_RELEASE} /lib/modules/${KERNEL_RELEASE}
+RUN mkdir -p /lib/modules && mv /boot/${KERNEL_RELEASE} /lib/modules/${KERNEL_RELEASE} && \
+    mv /boot/steamlink-kmstest /usr/local/bin/steamlink-kmstest
 
 COPY ./rootfs/boot/* /boot/
 COPY ./rootfs/usr/bin/* /usr/bin/
 COPY ./rootfs/steamlink/ /steamlink/
-RUN chmod 755 /usr/bin/kexec /steamlink/factory_test/run.sh
+RUN chmod 755 /usr/bin/kexec /boot/slprobe /usr/local/bin/steamlink-kmstest \
+      /steamlink/factory_test/run.sh /steamlink/factory_test/late-kexec.sh
 
 # APT sources: a classic /etc/apt/sources.list in the netinstall's format.
 # rootfs/apt/sources.list is written for trixie; other releases are substituted.
@@ -49,13 +51,14 @@ RUN apt-get update && \
 #   firmware-libertas       firmware for the Marvell Wi-Fi/Bluetooth chip
 #   wireless-regdb          Wi-Fi regulatory database
 #   systemd-zram-generator  compressed swap in RAM (off by default; see /etc/systemd/zram-generator.conf)
+#   alsa-utils              HDMI audio (aplay, amixer, speaker-test)
 #   sudo                    admin access for the default user
 #   parted                  growing the root partition (README)
 #   vim                     full vim; the standard set only has vim-tiny
 #   dosfstools unzip binutils libatomic1   carried over from the upstream image
 RUN apt-get install -y \
       initramfs-tools firmware-libertas wireless-regdb systemd-zram-generator \
-      sudo parted vim \
+      alsa-utils sudo parted vim \
       dosfstools unzip binutils libatomic1
 
 # Initramfs, built after all packages so it matches the final userspace
@@ -63,7 +66,8 @@ RUN mkinitramfs -o /boot/initramfs-linux-steam.img ${KERNEL_RELEASE}
 
 # Default user with sudo, and a root password for `su -` (both DEFAULT_PASSWORD).
 # SSH keeps Debian's default of refusing root password logins.
-RUN useradd -s /bin/bash -m -G sudo,adm,users ${DEFAULT_USER} && \
+RUN getent group render >/dev/null || groupadd -r render; \
+    useradd -s /bin/bash -m -G sudo,adm,users,video,audio,render ${DEFAULT_USER} && \
     echo "${DEFAULT_USER}:${DEFAULT_PASSWORD}" | chpasswd && \
     echo "root:${DEFAULT_PASSWORD}" | chpasswd
 
@@ -76,7 +80,9 @@ COPY --chown=${DEFAULT_USER}:${DEFAULT_USER} --chmod=755 ./rootfs/home/expand_us
 COPY ./rootfs/etc/ /etc/
 
 # Services
-RUN systemctl enable ssh dbus networking systemd-timesyncd regenerate-ssh-host-keys && \
+# steamlink-display loads the display and HDMI audio drivers after the hand-over
+RUN systemctl enable ssh dbus networking systemd-timesyncd regenerate-ssh-host-keys \
+      steamlink-display && \
     systemctl mask systemd-firstboot.service
 
 # Per-device identity is created on first boot, not baked into the image:
