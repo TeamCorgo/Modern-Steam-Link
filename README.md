@@ -65,7 +65,7 @@ Without a TV connected, the Steam UI never comes up. The hand-over then waits 3 
 
 ## Display and audio
 
-Valve's firmware sets up HDMI and the display before the hand-over, and Debian keeps them running (the `steamlink-drm` and `snd_steamlink_hdmi` drivers, from [steamlink-linux-revival](kernel/patches/)):
+Valve's firmware sets up HDMI and the display before the hand-over, and Debian keeps them running (the `steamlink-drm` and `snd_steamlink_hdmi` drivers, from [steamlink-linux-revival](https://github.com/spainandrew/steamlink-linux-revival)):
 
 - **Display:** `/dev/dri/card0` (KMS, 1280×720 XRGB8888, page flips on vsync), `/dev/fb0` and a text console with a login prompt on the TV. The hardware scales 1280×720 to the HDMI mode the Steam UI chose; the mode can't be changed from Linux. To check it, run `sudo steamlink-kmstest 10`: colour bars and a moving white square for 10 seconds.
 - **GPU:** the Vivante GC1000 works with `etnaviv`. Install `mesa-utils` for OpenGL ES 2.0 through Mesa.
